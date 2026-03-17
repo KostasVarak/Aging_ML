@@ -3,20 +3,21 @@ import numpy as np
 import matplotlib.pyplot as plt
 from sklearn.model_selection import train_test_split
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+from sklearn.preprocessing import StandardScaler
 from sklearn.ensemble import RandomForestRegressor
 
-df = pd.read_csv("../aging_dataset.csv")
+
+
+df = pd.read_csv("/CASNFSHOME2/home/kvarakliotis/work/Aging/Machine_Learning/aging_dataset.csv")
 
 def func(t, a, b, D0):
     return a * t**b + D0
 
-rows = []
-
 N = 120     # Number of curve-fitted waveform points
-LAG = 5     # How far back the time series goes
+LAG = 5     # Time-lag features
 
+rows = []
 for _, row in df.iterrows():
-
     a = row["a"]
     b = row["b"]
 
@@ -24,12 +25,10 @@ for _, row in df.iterrows():
         continue
 
     D0 = row["D1"]
-
     voltage = row["Voltage"]
     temp = row["Temperature"]
-
-    time = np.linspace(0.0, 20.0, N)
-
+ 
+    time = np.linspace(0.0, 20.0, N) # N points from 0 to 20 years
     Delay = func(time, a, b, D0)
 
     if not np.all(np.isfinite(Delay)):
@@ -49,8 +48,7 @@ for _, row in df.iterrows():
         })
 
 time_series_df = pd.DataFrame(rows)
-
-print(time_series_df)
+print("Dataset shape:", time_series_df.shape)
 
 X = time_series_df.drop(columns="target")
 y = time_series_df["target"]
@@ -59,13 +57,19 @@ X_train, X_test, y_train, y_test = train_test_split(
     X, y, test_size=0.2, random_state=42
 )
 
+
+# Scaling
+scaler = StandardScaler()
+X_train_scaled = scaler.fit_transform(X_train)
+X_test_scaled = scaler.transform(X_test)
+
 model = RandomForestRegressor(
     random_state=42,
     n_jobs=-1
 )
 
-model.fit(X_train, y_train)
-y_pred = model.predict(X_test)
+model.fit(X_train_scaled, y_train)
+y_pred = model.predict(X_test_scaled)
 
 mae = mean_absolute_error(y_test, y_pred)
 rmse = np.sqrt(mean_squared_error(y_test, y_pred))
@@ -74,26 +78,32 @@ r2 = r2_score(y_test, y_pred)
 print("\nEvaluation Metrics:")
 print(f"MAE  : {mae:.3e}")
 print(f"RMSE : {rmse:.3e}")
-print(f"R^2   : {r2:.6f}")
+print(f"R²   : {r2:.6f}")
 
+plt.figure()
+plt.scatter(y_test, y_pred, alpha=0.3)
+min_val = min(y_test.min(), y_pred.min())
+max_val = max(y_test.max(), y_pred.max())
+plt.plot([min_val, max_val], [min_val, max_val], 'r--', label="Perfect Prediction")
+plt.xlabel("Actual Delay")
+plt.ylabel("Predicted Delay")
+plt.title("Predicted vs Actual Delay")
+plt.legend()
+plt.grid()
+plt.show()
 
-# -------------------------
-# Time-series plots (per variation)
-# -------------------------
+# Reconstructing a few examples to see the prediction outcome
+
 print("\nPlotting example reconstructions...")
 
 sample_rows = df.sample(3, random_state=42)
 
 for _, row in sample_rows.iterrows():
-
     a = row["a"]
     b = row["b"]
-
     if not np.isfinite(a) or not np.isfinite(b):
         continue
-
     D0 = row["D1"]
-
     voltage = row["Voltage"]
     temp = row["Temperature"]
 
@@ -102,7 +112,7 @@ for _, row in sample_rows.iterrows():
 
     D_pred = []
 
-    for i in range(5, len(t_vals)):
+    for i in range(LAG, len(t_vals)):
         features = np.array([
             t_vals[i],
             voltage,
@@ -114,14 +124,16 @@ for _, row in sample_rows.iterrows():
             D_true[i-1]
         ]).reshape(1, -1)
 
-        pred = model.predict(features)[0]
+        # Scale features
+        features_scaled = scaler.transform(features)
+        pred = model.predict(features_scaled)[0]
         D_pred.append(pred)
 
-    t_plot = t_vals[5:]
-    D_true_plot = D_true[5:]
+    t_plot = t_vals[LAG:]
+    D_true_plot = D_true[LAG:]
 
     plt.figure()
-    plt.plot(t_plot, D_true_plot, label="True (from model)")
+    plt.plot(t_plot, D_true_plot, label="Actual (Curve-Fit)")
     plt.plot(t_plot, D_pred, linestyle="--", label="Predicted")
     plt.xlabel("Time")
     plt.ylabel("Delay")
