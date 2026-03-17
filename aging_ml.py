@@ -1,12 +1,9 @@
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
-from sklearn.model_selection import train_test_split
-from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.preprocessing import StandardScaler
 from sklearn.ensemble import RandomForestRegressor
-
-
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
 df = pd.read_csv("/CASNFSHOME2/home/kvarakliotis/work/Aging/Machine_Learning/aging_dataset.csv")
 
@@ -15,6 +12,10 @@ def func(t, a, b, D0):
 
 N = 120     # Number of curve-fitted waveform points
 LAG = 5     # Time-lag features
+
+
+train_path_id = 0  # train on this path
+print(f"Training on Path ID: {train_path_id}")
 
 rows = []
 for _, row in df.iterrows():
@@ -27,8 +28,9 @@ for _, row in df.iterrows():
     D0 = row["D1"]
     voltage = row["Voltage"]
     temp = row["Temperature"]
- 
-    time = np.linspace(0.0, 20.0, N) # N points from 0 to 20 years
+    path_id = row["Path_id"]
+
+    time = np.linspace(0.0, 20.0, N)
     Delay = func(time, a, b, D0)
 
     if not np.all(np.isfinite(Delay)):
@@ -36,6 +38,7 @@ for _, row in df.iterrows():
 
     for i in range(LAG, len(time)):
         rows.append({
+            "Path_id": path_id,
             "t": time[i],
             "Voltage": voltage,
             "Temperature": temp,
@@ -48,14 +51,19 @@ for _, row in df.iterrows():
         })
 
 time_series_df = pd.DataFrame(rows)
-print("Dataset shape:", time_series_df.shape)
+print("Full dataset shape:", time_series_df.shape)
 
-X = time_series_df.drop(columns="target")
-y = time_series_df["target"]
 
-X_train, X_test, y_train, y_test = train_test_split(
-    X, y, test_size=0.2, random_state=42
-)
+train_df = time_series_df[time_series_df["Path_id"] == train_path_id].copy()
+test_df = time_series_df[time_series_df["Path_id"] != train_path_id].copy()
+
+print(f"Train shape: {train_df.shape}, Test shape: {test_df.shape}")
+
+X_train = train_df.drop(columns=["target", "Path_id"])
+y_train = train_df["target"]
+
+X_test = test_df.drop(columns=["target", "Path_id"])
+y_test = test_df["target"]
 
 
 # Scaling
@@ -63,40 +71,45 @@ scaler = StandardScaler()
 X_train_scaled = scaler.fit_transform(X_train)
 X_test_scaled = scaler.transform(X_test)
 
-model = RandomForestRegressor(
-    random_state=42,
-    n_jobs=-1
-)
-
+model = RandomForestRegressor(random_state=42, n_jobs=-1)
 model.fit(X_train_scaled, y_train)
 y_pred = model.predict(X_test_scaled)
 
+# General Metrics
 mae = mean_absolute_error(y_test, y_pred)
 rmse = np.sqrt(mean_squared_error(y_test, y_pred))
 r2 = r2_score(y_test, y_pred)
 
-print("\nEvaluation Metrics:")
+print("\nEvaluation Metrics (Train on Path_id={}):".format(train_path_id))
 print(f"MAE  : {mae:.3e}")
 print(f"RMSE : {rmse:.3e}")
 print(f"R²   : {r2:.6f}")
 
+# R squared per path
+for pid in test_df["Path_id"].unique():
+    subset = test_df[test_df["Path_id"] == pid]
+    X_sub = scaler.transform(subset.drop(columns=["target", "Path_id"]))
+    y_sub = subset["target"]
+    y_sub_pred = model.predict(X_sub)
+    r2_path = r2_score(y_sub, y_sub_pred)
+    print(f"Path_id {pid}: R² = {r2_path:.3f}")
+
 plt.figure()
-plt.scatter(y_test, y_pred, alpha=0.3)
+plt.scatter(y_test, y_pred, alpha=0.7, s=20)
 min_val = min(y_test.min(), y_pred.min())
 max_val = max(y_test.max(), y_pred.max())
-plt.plot([min_val, max_val], [min_val, max_val], 'r--', label="Perfect Prediction")
+plt.plot([min_val, max_val], [min_val, max_val], 'r--', lw=2, label="Perfect Prediction")
 plt.xlabel("Actual Delay")
 plt.ylabel("Predicted Delay")
-plt.title("Predicted vs Actual Delay")
+plt.title(f"Predicted vs Actual Delay (Train Path_id={train_path_id})")
 plt.legend()
 plt.grid()
 plt.show()
 
-# Reconstructing a few examples to see the prediction outcome
-
+# Example reconstructions
 print("\nPlotting example reconstructions...")
 
-sample_rows = df.sample(3, random_state=42)
+sample_rows = df[df["Path_id"] != train_path_id].sample(10, random_state=42)
 
 for _, row in sample_rows.iterrows():
     a = row["a"]
@@ -137,7 +150,7 @@ for _, row in sample_rows.iterrows():
     plt.plot(t_plot, D_pred, linestyle="--", label="Predicted")
     plt.xlabel("Time")
     plt.ylabel("Delay")
-    plt.title(f"Variation {row['variation_id']}")
+    plt.title(f"Variation {row['variation_id']} (Path_id={row['Path_id']}, Noise = {row['Noise']}) ")
     plt.legend()
     plt.grid()
     plt.show()
