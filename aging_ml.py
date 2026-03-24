@@ -53,9 +53,9 @@ for _, row in df.iterrows():
 time_series_df = pd.DataFrame(rows)
 print("Full dataset shape:", time_series_df.shape)
 
-
-train_df = time_series_df[time_series_df["Path_id"] == train_path_id].copy()
-test_df = time_series_df[time_series_df["Path_id"] != train_path_id].copy()
+train_df = time_series_df[time_series_df["Path_id"].isin([train_path_id, 1])].copy()
+test_df = time_series_df[~time_series_df["Path_id"].isin([train_path_id, 1])].copy()
+print(train_df)
 
 print(f"Train shape: {train_df.shape}, Test shape: {test_df.shape}")
 
